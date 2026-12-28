@@ -30,6 +30,7 @@ import org.jetbrains.annotations.Nullable;
 import revxrsal.commands.bukkit.util.BukkitVersion;
 
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -39,8 +40,9 @@ import java.util.stream.Collectors;
  * An enumeration for containing Minecraft's built-in {@link ArgumentType}s.
  * <p>
  * Each constant lists the class names it has had across versions (Spigot names
- * and Mojang names), so it resolves on every version from 1.13 up to 26.3. Types
- * that are missing on the running version, or that require a {@code CommandBuildContext}
+ * and Mojang names). Native arguments that expose {@code toBrigadier()} are
+ * converted to Brigadier wrappers. Types that are missing on the running
+ * version, or that require a {@code CommandBuildContext}
  * (such as {@link #BLOCK_STATE} and {@link #ITEM_STACK} on 1.19+), report
  * {@link #isSupported()} as {@code false}.
  */
@@ -303,7 +305,8 @@ public enum MinecraftArgumentType {
 
     private final Class<?>[] parameters;
     private @Nullable ArgumentType<?> argumentType;
-    private @Nullable Constructor<? extends ArgumentType> argumentConstructor;
+    private @Nullable Constructor<?> argumentConstructor;
+    private @Nullable Method toBrigadier;
 
     MinecraftArgumentType(String... names) {
         this(names, null, new Class[0]);
@@ -336,14 +339,19 @@ public enum MinecraftArgumentType {
             return;
         }
         try {
-            Class<? extends ArgumentType> type = argumentClass.asSubclass(ArgumentType.class);
-            argumentConstructor = findConstructor(type, parameters);
+            if (!ArgumentType.class.isAssignableFrom(argumentClass)) {
+                Method converter = argumentClass.getMethod("toBrigadier");
+                if (!ArgumentType.class.isAssignableFrom(converter.getReturnType()))
+                    return;
+                toBrigadier = converter;
+            }
+            argumentConstructor = findConstructor(argumentClass, parameters);
             if (argumentConstructor != null) {
-                argumentType = parameters.length == 0 ? argumentConstructor.newInstance() : null;
+                argumentType = parameters.length == 0 ? newArgument() : null;
             } else if (fallback != null) {
-                argumentConstructor = findConstructor(type, fallback.parameters);
+                argumentConstructor = findConstructor(argumentClass, fallback.parameters);
                 if (argumentConstructor != null)
-                    argumentType = argumentConstructor.newInstance(fallback.arguments);
+                    argumentType = newArgument(fallback.arguments);
             }
         } catch (Throwable e) {
             argumentType = null;
@@ -351,12 +359,14 @@ public enum MinecraftArgumentType {
         }
     }
 
-    private static @Nullable Constructor<? extends ArgumentType> findConstructor(
-            Class<? extends ArgumentType> type,
-            Class<?>[] parameters
-    ) {
+    private <T> ArgumentType<T> newArgument(Object... arguments) throws ReflectiveOperationException {
+        Object nativeArgument = argumentConstructor.newInstance(arguments);
+        return (ArgumentType<T>) (toBrigadier == null ? nativeArgument : toBrigadier.invoke(nativeArgument));
+    }
+
+    private static @Nullable Constructor<?> findConstructor(Class<?> type, Class<?>[] parameters) {
         try {
-            Constructor<? extends ArgumentType> constructor = type.getDeclaredConstructor(parameters);
+            Constructor<?> constructor = type.getDeclaredConstructor(parameters);
             if (!constructor.isAccessible())
                 constructor.setAccessible(true);
             return constructor;
@@ -460,7 +470,7 @@ public enum MinecraftArgumentType {
             throw new IllegalArgumentException("Argument type '" + name().toLowerCase() + "' is not available on this version.");
         if (argumentType != null && arguments.length == 0)
             return (ArgumentType<T>) argumentType;
-        return argumentConstructor.newInstance(arguments);
+        return newArgument(arguments);
     }
 
     /**
@@ -487,12 +497,9 @@ public enum MinecraftArgumentType {
      * @param <T>       The argument ttype
      * @return The created argument type optional.
      */
-    @SneakyThrows
     public @NotNull <T> Optional<ArgumentType<T>> createIfPresent(Object... arguments) {
         if (argumentConstructor == null)
             return Optional.empty();
-        if (argumentType != null && arguments.length == 0)
-            return Optional.of((ArgumentType<T>) argumentType);
-        return Optional.of(argumentConstructor.newInstance(arguments));
+        return Optional.of(create(arguments));
     }
 }
