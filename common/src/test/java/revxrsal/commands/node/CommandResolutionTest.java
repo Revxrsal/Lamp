@@ -3,6 +3,8 @@ package revxrsal.commands.node;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import revxrsal.commands.Lamp;
 import revxrsal.commands.annotation.*;
 import revxrsal.commands.command.CommandActor;
@@ -12,7 +14,9 @@ import java.lang.annotation.RetentionPolicy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -50,6 +54,29 @@ class CommandResolutionTest {
 
     private void assertRan(String... expected) {
         assertEquals(Arrays.asList(expected), ran);
+    }
+
+    @Test
+    @ResourceLock(Resources.LOCALE)
+    void caseInsensitiveArgumentsIgnoreDefaultLocale() {
+        Locale previous = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            lamp.register(new Object() {
+                @Command("unit <unit>") void unit(@Named("unit") TimeUnit unit) {ran.add(unit.name());}
+
+                @Command("item <name>")
+                void item(@Named("name") @Values(value = "IRON", caseSensitive = false) String name) {
+                    ran.add(name);
+                }
+            });
+            dispatch("unit minutes");
+            assertRan("MINUTES");
+            dispatch("item iron");
+            assertRan("iron");
+        } finally {
+            Locale.setDefault(previous);
+        }
     }
 
     @Test
