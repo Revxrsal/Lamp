@@ -176,13 +176,15 @@ class BaseStringStream implements StringStream {
     @Override public @NotNull String peekString() {
         if (!hasRemaining())
             return "";
-        int cursor = pos;
         char next = peek();
         if (next == DOUBLE_QUOTE) {
-            pos += 1;
-            String result = readUntil(DOUBLE_QUOTE, true);
-            pos = cursor;
-            return result;
+            int cursor = pos;
+            try {
+                pos += 1;
+                return readUntil(DOUBLE_QUOTE, true);
+            } finally {
+                pos = cursor;
+            }
         }
         return peekUnquotedString();
     }
