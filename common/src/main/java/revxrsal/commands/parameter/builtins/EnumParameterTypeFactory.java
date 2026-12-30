@@ -54,7 +54,7 @@ public enum EnumParameterTypeFactory implements ParameterType.Factory<CommandAct
         Map<String, Enum<?>> byKeys = new HashMap<>();
         List<String> suggestions = new ArrayList<>();
         for (Enum<?> enumConstant : enumConstants) {
-            String name = enumConstant.name().toLowerCase();
+            String name = enumConstant.name().toLowerCase(Locale.ROOT);
             byKeys.put(name, enumConstant);
             suggestions.add(name);
         }
@@ -78,7 +78,7 @@ public enum EnumParameterTypeFactory implements ParameterType.Factory<CommandAct
         @Override
         public E parse(@NotNull MutableStringStream input, @NotNull ExecutionContext<CommandActor> context) {
             String key = input.readUnquotedString();
-            E value = byKeys.get(key.toLowerCase());
+            E value = byKeys.get(key.toLowerCase(Locale.ROOT));
             if (value != null)
                 return value;
             throw new EnumNotFoundException(key, enumType);

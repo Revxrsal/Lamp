@@ -54,7 +54,8 @@ public enum ValuesParameterTypeFactory implements ParameterType.Factory<CommandA
             return null;
         ParameterType<CommandActor, Object> delegate = lamp.findNextResolver(parameterType, annotations, this)
                 .requireParameterType();
-        List<String> allowed = values.caseSensitive() ? Arrays.asList(values.value()) : map(values.value(), String::toUpperCase);
+        List<String> allowed = values.caseSensitive() ? Arrays.asList(values.value())
+                : map(values.value(), value -> value.toUpperCase(Locale.ROOT));
         if (allowed.isEmpty())
             throw new IllegalArgumentException("@Values() must contain at least 1 value!");
         return new ParameterType<CommandActor, T>() {
@@ -69,7 +70,7 @@ public enum ValuesParameterTypeFactory implements ParameterType.Factory<CommandA
                 input.setPosition(end);
 
                 if ((values.caseSensitive() && allowed.contains(consumed))
-                        || (!values.caseSensitive() && allowed.contains(consumed.toUpperCase())))
+                        || (!values.caseSensitive() && allowed.contains(consumed.toUpperCase(Locale.ROOT))))
                     return value;
                 throw new ValueNotAllowedException(
                         consumed,
