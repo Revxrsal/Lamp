@@ -23,7 +23,9 @@
  */
 package revxrsal.commands.velocity.hooks;
 
+import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.mojang.brigadier.tree.RootCommandNode;
@@ -42,6 +44,9 @@ import revxrsal.commands.node.ParameterNode;
 import revxrsal.commands.velocity.VelocityLampConfig;
 import revxrsal.commands.velocity.actor.ActorFactory;
 import revxrsal.commands.velocity.actor.VelocityCommandActor;
+
+import java.util.IdentityHashMap;
+import java.util.Map;
 
 /**
  * A hook that registers Lamp commands into Velocity
@@ -84,10 +89,45 @@ public final class VelocityBrigadier<A extends VelocityCommandActor> implements 
             LiteralCommandNode<CommandSource> node = parser.createNode(command);
             BrigadierParser.addChild(root, node);
         }
+        Command<CommandSource> fallback = parser.createAction(lamp);
+        Map<CommandNode<CommandSource>, CommandNode<CommandSource>> visited = new IdentityHashMap<>();
         for (CommandNode<CommandSource> node : root.getChildren()) {
-            BrigadierCommand brigadierCommand = new BrigadierCommand((LiteralCommandNode<CommandSource>) node);
-            CommandMeta meta = server.getCommandManager().metaBuilder(node.getName()).build();
+            LiteralCommandNode<CommandSource> executable = (LiteralCommandNode<CommandSource>) withFallbackCommand(node, fallback, visited);
+            BrigadierCommand brigadierCommand = new BrigadierCommand(executable);
+            CommandMeta meta = server.getCommandManager().metaBuilder(executable.getName()).build();
             server.getCommandManager().register(meta, brigadierCommand);
         }
+    }
+
+    /**
+     * Velocity treats Brigadier's {@code dispatcherUnknownCommand} (thrown when a matched
+     * node has no {@link Command}) as a non-existent/forwarded command rather than a syntax
+     * error. Attaching Lamp's dispatch action to intermediate nodes that lack a command lets
+     * Lamp report missing arguments and usage errors instead.
+     */
+    private static <S> @NotNull CommandNode<S> withFallbackCommand(
+            @NotNull CommandNode<S> node,
+            @NotNull Command<S> fallback,
+            @NotNull Map<CommandNode<S>, CommandNode<S>> visited
+    ) {
+        CommandNode<S> existing = visited.get(node);
+        if (existing != null)
+            return existing;
+        ArgumentBuilder<S, ?> builder = node.createBuilder();
+        if (node.getCommand() == null)
+            builder.executes(fallback);
+        if (node.getRedirect() != null) {
+            CommandNode<S> redirect = withFallbackCommand(node.getRedirect(), fallback, visited);
+            CommandNode<S> afterRedirect = visited.get(node);
+            if (afterRedirect != null)
+                return afterRedirect;
+            builder.forward(redirect, node.getRedirectModifier(), node.isFork());
+        }
+        CommandNode<S> copy = builder.build();
+        visited.put(node, copy);
+        for (CommandNode<S> child : node.getChildren()) {
+            copy.addChild(withFallbackCommand(child, fallback, visited));
+        }
+        return copy;
     }
 }
